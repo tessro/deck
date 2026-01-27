@@ -1,0 +1,25 @@
+[package]
+name = "deck"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+kdl = "6"
+elgato-streamdeck = "0.12"
+hidapi = "2.6"
+clap = { version = "4", features = ["derive"] }
+tokio = { version = "1", features = ["full", "signal"] }
+enigo = "0.3"
+open = "5"
+image = "0.25"
+imageproc = "0.25"
+ab_glyph = "0.2"
+anyhow = "1"
+dirs = "6"
+serde = { version = "1", features = ["derive"] }
+hex_color = "3"
+signal-hook = "0.3"
+signal-hook-tokio = { version = "0.3", features = ["futures-v0_3"] }
+shellexpand = "3"
+futures = "0.3"
+libc = "0.2"
