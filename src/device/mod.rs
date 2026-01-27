@@ -67,6 +67,11 @@ impl Device {
         Ok(())
     }
 
+    pub fn flush(&mut self) -> Result<()> {
+        self.deck.flush()?;
+        Ok(())
+    }
+
     pub fn read_buttons(&mut self, timeout: Option<std::time::Duration>) -> Result<Vec<u8>> {
         match self.deck.read_input(timeout)? {
             StreamDeckInput::ButtonStateChange(states) => {

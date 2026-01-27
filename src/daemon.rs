@@ -150,6 +150,7 @@ pub async fn run_daemon() -> Result<()> {
                                         toggle_state.color.as_deref(),
                                     ) {
                                         let _ = device.set_button_image(key, &img);
+                                        let _ = device.flush();
                                     }
                                 }
 
@@ -233,6 +234,8 @@ fn render_buttons(
 
         button_map.insert(key, btn.clone());
     }
+
+    device.flush()?;
 
     Ok(button_map)
 }
