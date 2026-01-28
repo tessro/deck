@@ -93,7 +93,11 @@ pub async fn run_daemon() -> Result<()> {
 
     loop {
         tokio::select! {
-            _ = reload_rx.recv() => {
+            result = reload_rx.recv() => {
+                if result.is_none() {
+                    // Channel closed, sender dropped (shutdown in progress)
+                    break;
+                }
                 match load_config() {
                     Ok(new_config) => {
                         device.set_brightness(new_config.settings.brightness)?;
