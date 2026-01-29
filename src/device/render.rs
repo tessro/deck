@@ -100,7 +100,12 @@ impl ButtonRenderer {
         bg_color: Rgb<u8>,
     ) {
         let (width, height) = self.size;
-        let font_size = (height as CGFloat) / 4.0;
+        let base_font_size = (height as CGFloat) / 4.0;
+        let font_size = if is_emoji_only(text) {
+            base_font_size * 2.0
+        } else {
+            base_font_size
+        };
 
         // Try JetBrains Mono first, fall back to Menlo, then Helvetica
         let font = new_from_name("JetBrainsMono-Regular", font_size)
@@ -221,4 +226,30 @@ fn parse_hex_color(hex: &str) -> Option<Rgb<u8>> {
     let g = u8::from_str_radix(&hex[2..4], 16).ok()?;
     let b = u8::from_str_radix(&hex[4..6], 16).ok()?;
     Some(Rgb([r, g, b]))
+}
+
+fn is_emoji_only(s: &str) -> bool {
+    if s.is_empty() {
+        return false;
+    }
+    // Check if string contains only emoji characters
+    // This covers most common emoji ranges including symbols, pictographs, and emoticons
+    s.chars().all(|c| {
+        matches!(c,
+            '\u{1F600}'..='\u{1F64F}' | // Emoticons
+            '\u{1F300}'..='\u{1F5FF}' | // Misc Symbols and Pictographs
+            '\u{1F680}'..='\u{1F6FF}' | // Transport and Map
+            '\u{1F700}'..='\u{1F77F}' | // Alchemical Symbols
+            '\u{1F780}'..='\u{1F7FF}' | // Geometric Shapes Extended
+            '\u{1F800}'..='\u{1F8FF}' | // Supplemental Arrows-C
+            '\u{1F900}'..='\u{1F9FF}' | // Supplemental Symbols and Pictographs
+            '\u{1FA00}'..='\u{1FA6F}' | // Chess Symbols
+            '\u{1FA70}'..='\u{1FAFF}' | // Symbols and Pictographs Extended-A
+            '\u{2600}'..='\u{26FF}'   | // Misc symbols (sun, moon, stars, etc)
+            '\u{2700}'..='\u{27BF}'   | // Dingbats
+            '\u{2B00}'..='\u{2BFF}'   | // Misc Symbols and Arrows (⬅️, ⬆️, etc)
+            '\u{FE00}'..='\u{FE0F}'   | // Variation Selectors (emoji modifiers)
+            '\u{200D}'                  // Zero Width Joiner (for combined emoji)
+        )
+    })
 }
