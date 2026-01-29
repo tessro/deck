@@ -5,11 +5,25 @@ pub use parse::*;
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 
-pub fn config_path() -> PathBuf {
+fn xdg_config_path() -> PathBuf {
+    dirs::home_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join(".config/deck/config.kdl")
+}
+
+fn app_support_config_path() -> PathBuf {
     dirs::config_dir()
         .unwrap_or_else(|| PathBuf::from("."))
-        .join("deck")
-        .join("config.kdl")
+        .join("deck/config.kdl")
+}
+
+pub fn config_path() -> PathBuf {
+    let xdg = xdg_config_path();
+    if xdg.exists() {
+        xdg
+    } else {
+        app_support_config_path()
+    }
 }
 
 pub fn load_config() -> Result<Config> {
