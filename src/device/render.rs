@@ -1,21 +1,27 @@
-use ab_glyph::{FontRef, PxScale};
 use anyhow::Result;
+use core_foundation::attributed_string::CFMutableAttributedString;
+use core_foundation::base::TCFType;
+use core_foundation::string::CFString;
+use core_graphics::base::CGFloat;
+use core_graphics::color::CGColor;
+use core_graphics::color_space::CGColorSpace;
+use core_graphics::context::CGContext;
+use core_graphics::geometry::{CGPoint, CGRect, CGSize};
+use core_text::font::new_from_name;
+use core_text::line::CTLine;
+use core_text::string_attributes::{kCTFontAttributeName, kCTForegroundColorAttributeName};
 use image::{DynamicImage, ImageBuffer, Rgb, RgbImage};
-use imageproc::drawing::{draw_filled_rect_mut, draw_text_mut};
+use imageproc::drawing::draw_filled_rect_mut;
 use imageproc::rect::Rect;
 use std::path::Path;
 
 pub struct ButtonRenderer {
     size: (usize, usize),
-    font_data: Vec<u8>,
 }
 
 impl ButtonRenderer {
     pub fn new(size: (usize, usize)) -> Self {
-        // Use embedded font data from system
-        let font_data = include_bytes!("/System/Library/Fonts/Helvetica.ttc").to_vec();
-
-        Self { size, font_data }
+        Self { size }
     }
 
     pub fn render(
@@ -70,25 +76,9 @@ impl ButtonRenderer {
             }
         }
 
-        // Label
+        // Label using Core Text
         if let Some(text) = label {
-            match FontRef::try_from_slice(&self.font_data) {
-                Ok(font) => {
-                    let scale = PxScale::from((height as f32) / 4.0);
-                    let text_width = self.text_width(text, &font, scale);
-                    let x = ((width as i32) - text_width) / 2;
-                    let y = if icon_path.is_some() {
-                        (height as i32 * 3) / 4
-                    } else {
-                        (height as i32) / 2 - (scale.y as i32) / 2
-                    };
-
-                    draw_text_mut(&mut img, Rgb([255, 255, 255]), x, y, scale, &font, text);
-                }
-                Err(e) => {
-                    eprintln!("Warning: failed to parse font: {}", e);
-                }
-            }
+            self.draw_label_core_text(&mut img, text, icon_path.is_some(), bg_color);
         }
 
         // Convert to JPEG
@@ -102,15 +92,123 @@ impl ButtonRenderer {
         Ok(buf)
     }
 
-    fn text_width(&self, text: &str, font: &FontRef, scale: PxScale) -> i32 {
-        use ab_glyph::{Font, ScaleFont};
-        let scaled_font = font.as_scaled(scale);
-        text.chars()
-            .map(|c| {
-                let glyph_id = font.glyph_id(c);
-                scaled_font.h_advance(glyph_id).ceil() as i32
-            })
-            .sum()
+    fn draw_label_core_text(
+        &self,
+        img: &mut RgbImage,
+        text: &str,
+        has_icon: bool,
+        bg_color: Rgb<u8>,
+    ) {
+        let (width, height) = self.size;
+        let font_size = (height as CGFloat) / 4.0;
+
+        // Try JetBrains Mono first, fall back to Menlo, then Helvetica
+        let font = new_from_name("JetBrainsMono-Regular", font_size)
+            .or_else(|_| new_from_name("Menlo", font_size))
+            .or_else(|_| new_from_name("Helvetica", font_size))
+            .expect("Failed to load any font");
+
+        // Create attributed string
+        let cf_string = CFString::new(text);
+        let mut attr_string = CFMutableAttributedString::new();
+        let range = core_foundation::base::CFRange::init(0, 0);
+        attr_string.replace_str(&cf_string, range);
+
+        let full_range = core_foundation::base::CFRange::init(0, attr_string.char_len());
+
+        // Set font attribute
+        unsafe {
+            attr_string.set_attribute(full_range, kCTFontAttributeName, &font);
+        }
+
+        // Set white foreground color
+        let white_color = CGColor::rgb(1.0, 1.0, 1.0, 1.0);
+        unsafe {
+            attr_string.set_attribute(full_range, kCTForegroundColorAttributeName, &white_color);
+        }
+
+        // Create line
+        let line = CTLine::new_with_attributed_string(attr_string.as_concrete_TypeRef());
+
+        // Get text bounds
+        let text_bounds = line.get_typographic_bounds();
+        let text_width = text_bounds.width;
+        let ascent = text_bounds.ascent;
+        let descent = text_bounds.descent;
+        let text_height = ascent + descent;
+
+        // Calculate X position (centered horizontally)
+        let x = ((width as CGFloat) - text_width) / 2.0;
+
+        // Create a bitmap context for rendering
+        let color_space = CGColorSpace::create_device_rgb();
+        let mut ctx = CGContext::create_bitmap_context(
+            None,
+            width,
+            height,
+            8,
+            width * 4,
+            &color_space,
+            core_graphics::base::kCGImageAlphaPremultipliedLast,
+        );
+
+        // Fill background
+        ctx.set_rgb_fill_color(
+            bg_color[0] as CGFloat / 255.0,
+            bg_color[1] as CGFloat / 255.0,
+            bg_color[2] as CGFloat / 255.0,
+            1.0,
+        );
+        ctx.fill_rect(CGRect::new(
+            &CGPoint::new(0.0, 0.0),
+            &CGSize::new(width as CGFloat, height as CGFloat),
+        ));
+
+        // Calculate Y position for text baseline
+        // CG origin is bottom-left, but bitmap may be stored top-down
+        let y = if has_icon {
+            (height as CGFloat * 3.0) / 4.0 - descent
+        } else {
+            (height as CGFloat + text_height) / 2.0 - ascent
+        };
+
+        // Keep the default text matrix; bitmap contexts use a y-up coordinate system.
+        ctx.set_text_matrix(&core_graphics::geometry::CG_AFFINE_TRANSFORM_IDENTITY);
+        ctx.set_text_position(x, y);
+        line.draw(&ctx);
+
+        // Extract pixels from context
+        let pixels = ctx.data();
+
+        // Copy pixels to image (RGBA -> RGB)
+        for py in 0..height {
+            for px in 0..width {
+                let src_idx = (py * width + px) * 4;
+                let r = pixels[src_idx];
+                let g = pixels[src_idx + 1];
+                let b = pixels[src_idx + 2];
+                let a = pixels[src_idx + 3];
+
+                // Only copy non-background pixels (where text was drawn)
+                if a > 0 {
+                    // Alpha blend with existing image
+                    let alpha = a as f32 / 255.0;
+                    let existing = img.get_pixel(px as u32, py as u32);
+                    let blend = |old: u8, new: u8| -> u8 {
+                        ((old as f32 * (1.0 - alpha)) + (new as f32 * alpha)) as u8
+                    };
+                    img.put_pixel(
+                        px as u32,
+                        py as u32,
+                        Rgb([
+                            blend(existing[0], r),
+                            blend(existing[1], g),
+                            blend(existing[2], b),
+                        ]),
+                    );
+                }
+            }
+        }
     }
 }
 
