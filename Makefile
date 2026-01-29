@@ -11,7 +11,7 @@ build:
 
 install: build
 	mkdir -p $(APP_DIR)/Contents/MacOS
-	cp Deck.app/Contents/Info.plist $(APP_DIR)/Contents/
+	cp Info.plist $(APP_DIR)/Contents/
 	install -m 755 target/release/deck $(APP_DIR)/Contents/MacOS/deck
 	codesign -s - -f $(APP_DIR)
 	install -d $(LAUNCH_AGENTS)

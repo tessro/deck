@@ -1,1 +1,3 @@
 target/
+Deck.app/
+.claude/settings.local.json
