@@ -12,9 +12,9 @@ fn xdg_config_path() -> PathBuf {
 }
 
 fn app_support_config_path() -> PathBuf {
-    dirs::config_dir()
+    dirs::home_dir()
         .unwrap_or_else(|| PathBuf::from("."))
-        .join("deck/config.kdl")
+        .join("Library/Application Support/deck/config.kdl")
 }
 
 pub fn config_path() -> PathBuf {
